@@ -1,57 +1,52 @@
 /**
- * Markdown / HTML 媒体资源地址处理
- * 保存前把富文本中的临时签 URL 替换为 cosKey
+ * Markdown / HTML / JSON 媒体资源地址处理
+ * 保存前把富文本中的临时签 URL 替换为 cosKey，回显时再换签为可访问 URL
  */
 
-/** 提取 md 中的图片标签 */
+export type IFileUrlType = { cosKey: string; type: 'server' | 'cos' };
+
+export type IJsonContentNode = {
+  type?: string;
+  attrs?: { src?: string; [key: string]: unknown };
+  content?: IJsonContentNode[];
+};
+
+export type IJsonDoc = {
+  type: string;
+  content?: IJsonContentNode[];
+};
+
+export type IUrlFileInfo = {
+  name: string;
+  suffix: string;
+};
+
 const mdImageUrlRegex = /!\[(.*?)\]\((.*?)\)/gm;
-
-/** 提取图片标签中的 url */
 const mdUrlRegex = /(!\[(.*?)]\()(.*?)(\))/;
-
-/** HTML 媒体标签：img / video / audio */
 const htmlMediaTagRegex = /<(img|video|audio)\b[^>]*>/gi;
-/** Notion 附件锚点 */
 const htmlFileAnchorRegex = /<a\b[^>]*data-type=["']file["'][^>]*>/gi;
 const srcAttrRegex = /\bsrc=['"]?([^'"\s>]+)['"]?/i;
 const hrefAttrRegex = /\bhref=['"]?([^'"\s>]+)['"]?/i;
 
-type UrlPathInfo = {
-  cosKey: string;
-  type: 'cos' | 'server';
-};
-
-/**
- * 解析 url 路径得到对应的文件 key 或者 id
- * @param url 资源的地址
- */
-const parseUrlPath = (url: string): UrlPathInfo => {
+export const parseUrlPath = (url: string): IFileUrlType => {
   if (url.startsWith('http')) {
     const urlObj = new URL(url);
-    // 如果 pathname 包含 cloud-service，那么是自己的接口，fileId 在 params 里面
     if (url.indexOf('myqcloud.com') > -1) {
-      // 如果不包含 cloud-service，那么是第三方的接口，那么 pathname 就是 coskey
-      const cosKey = urlObj.pathname.replace(/^\//, '');
-      return { cosKey, type: 'cos' };
+      return { cosKey: urlObj.pathname.replace(/^\//, ''), type: 'cos' };
     }
     return {
-      cosKey: urlObj.searchParams.get('cosKey') || urlObj.searchParams.get('fileId') || '',
+      cosKey: (urlObj.searchParams.get('cosKey') || urlObj.searchParams.get('fileId') || '') as string,
       type: 'server'
     };
   }
   return { cosKey: url, type: 'server' };
 };
 
-/**
- * 从 HTML 片段中收集媒体 URL（img/video/audio src + a[data-type=file] href）
- */
 const collectHtmlMediaUrls = (html: string): string[] => {
   const urls: string[] = [];
   const pushFromMatch = (tag: string, attrReg: RegExp) => {
     const m = tag.match(attrReg);
-    if (m?.[1]) {
-      urls.push(m[1]);
-    }
+    if (m?.[1]) urls.push(m[1]);
   };
   let match: RegExpExecArray | null;
   const mediaReg = new RegExp(htmlMediaTagRegex.source, 'gi');
@@ -65,36 +60,47 @@ const collectHtmlMediaUrls = (html: string): string[] => {
   return urls;
 };
 
-/**
- * 将内容中出现的 oldUrl 全部替换为 newUrl（仅替换 URL 字符串本身）
- */
 const replaceUrlInContent = (content: string, oldUrl: string, newUrl: string): string => {
-  if (!oldUrl || oldUrl === newUrl) {
-    return content;
-  }
+  if (!oldUrl || oldUrl === newUrl) return content;
   return content.split(oldUrl).join(newUrl);
 };
 
-const getUrlFormMdImg = (urlTag: string): string => {
-  if (!urlTag) {
-    return '';
-  }
+export const getFileKeyListFromHtml = (html: string): IFileUrlType[] => {
+  if (!html) return [];
+  return collectHtmlMediaUrls(html).map(url => parseUrlPath(url));
+};
+
+export const getUrlFormMdImg = (urlTag: string): string => {
+  if (!urlTag) return '';
   const urlObj = urlTag.match(mdUrlRegex);
-  if (urlObj) {
-    return urlObj[3];
+  return urlObj ? urlObj[3] : '';
+};
+
+export const getAltFormMdImg = (urlTag: string): string => {
+  if (!urlTag) return '';
+  const urlObj = urlTag.match(mdUrlRegex);
+  return urlObj ? urlObj[2] || '' : '';
+};
+
+export const getFileKeyListFromMarkdown = (markdown: string): IFileUrlType[] => {
+  if (!markdown) return [];
+  const urls: string[] = [];
+  const mdReg = new RegExp(mdImageUrlRegex.source, 'gm');
+  let matches: RegExpExecArray | null;
+  while ((matches = mdReg.exec(markdown)) !== null) {
+    urls.push(getUrlFormMdImg(matches[0]));
   }
-  return '';
+  urls.push(...collectHtmlMediaUrls(markdown));
+  return urls.filter(Boolean).map(url => parseUrlPath(url));
 };
 
-/** 富文本的 url 替换规则 */
-const defRrlVer = (src: string): boolean => {
-  return src.includes('cloud-service/api/file/cross') || src.includes('myqcloud.com');
-};
+const defRrlVer = (src: string): boolean =>
+  src.includes('cloud-service/api/file/cross') || src.includes('myqcloud.com');
 
-/**
- * 保存前：把 HTML 中的临时签 URL 换成 cosKey（含 img/video/audio/file 锚点）
- */
-export const updateHtmlImgUrl = (html: string, urlVer: (url: string) => boolean = defRrlVer): string => {
+export const updateHtmlImgUrl = (
+  html: string,
+  urlVer: (url: string) => boolean = defRrlVer
+): string => {
   if (!html) return html;
   const urls = collectHtmlMediaUrls(html);
   for (const src of urls) {
@@ -108,9 +114,98 @@ export const updateHtmlImgUrl = (html: string, urlVer: (url: string) => boolean 
   return html;
 };
 
-/**
- * 保存前：Markdown 图片 + 嵌入的 Notion HTML 媒体 → cosKey
- */
+export const infoHtmlImgUrl = async (
+  html: string,
+  urlReq: (key: string) => Promise<string>
+): Promise<string> => {
+  if (!html) return html;
+  const urls = [...new Set(collectHtmlMediaUrls(html))];
+  for (const src of urls) {
+    if (!src.startsWith('http')) {
+      const newUrl = await urlReq(src);
+      if (newUrl) {
+        html = replaceUrlInContent(html, src, newUrl);
+      }
+    }
+  }
+  return html;
+};
+
+const walkJsonMediaNodes = (
+  nodes: IJsonContentNode[] | undefined,
+  visitor: (node: IJsonContentNode) => void
+) => {
+  if (!nodes?.length) return;
+  for (const node of nodes) {
+    if (!node || typeof node !== 'object') continue;
+    if (node.type === 'image' || node.type === 'file') visitor(node);
+    if (node.content?.length) walkJsonMediaNodes(node.content, visitor);
+  }
+};
+
+const isLocalFileSrc = (src: string): boolean => {
+  let current = src.trim();
+  for (let i = 0; i < 5; i += 1) {
+    if (current.toLowerCase().startsWith('file:')) return true;
+    let decoded = current;
+    try {
+      decoded = decodeURIComponent(current);
+    } catch {
+      return false;
+    }
+    if (decoded === current) return false;
+    current = decoded;
+  }
+  return current.toLowerCase().startsWith('file:');
+};
+
+export const updateJsonImgUrl = (
+  json: IJsonDoc,
+  urlVer: (url: string) => boolean = defRrlVer
+): IJsonDoc => {
+  if (!json) return json;
+  walkJsonMediaNodes(json.content, node => {
+    const imgUrl = node.attrs?.src;
+    if (imgUrl && urlVer(imgUrl)) {
+      const { cosKey } = parseUrlPath(imgUrl);
+      if (cosKey && node.attrs) node.attrs.src = cosKey;
+    }
+  });
+  return json;
+};
+
+export const infoJsonImgUrl = async (
+  json: IJsonDoc,
+  urlReq: (key: string, bucket?: string) => Promise<string>,
+  bucket?: string
+): Promise<IJsonDoc> => {
+  if (!json) return json;
+  const tasks: Promise<void>[] = [];
+  walkJsonMediaNodes(json.content, node => {
+    const src = node.attrs?.src;
+    if (!src || isLocalFileSrc(src)) return;
+    let cosKey = '';
+    try {
+      cosKey = parseUrlPath(src).cosKey;
+    } catch {
+      return;
+    }
+    if (!cosKey) return;
+    tasks.push(
+      (async () => {
+        try {
+          const newUrl = await urlReq(cosKey, bucket);
+          if (newUrl && node.attrs) node.attrs.src = newUrl;
+        } catch {
+          // 单张换签失败保留原 src
+        }
+      })()
+    );
+  });
+  await Promise.all(tasks);
+  return json;
+};
+
 export const updateMarkdownImgUrl = (
   markdown: string,
   urlVer: (url: string) => boolean = defRrlVer
@@ -129,6 +224,44 @@ export const updateMarkdownImgUrl = (
       }
     }
   }
-  // Notion 附件以 HTML 片段嵌在 Markdown 中
   return updateHtmlImgUrl(markdown, urlVer);
+};
+
+export const infoMarkdownImgUrl = async (
+  markdown: string,
+  urlReq: (key: string, bucket?: string) => Promise<string>,
+  bucket?: string
+): Promise<string> => {
+  if (!markdown) return markdown;
+  const mdReg = new RegExp(mdImageUrlRegex.source, 'gm');
+  const matches = [...markdown.matchAll(mdReg)];
+  for (const match of matches) {
+    const mdImg = match[0];
+    const alt = match[1] || '';
+    const imgUrl = match[2] || getUrlFormMdImg(mdImg);
+    if (!imgUrl) continue;
+    if (!imgUrl.startsWith('http')) {
+      const newUrl = await urlReq(imgUrl, bucket);
+      if (newUrl) markdown = markdown.replace(mdImg, `![${alt}](${newUrl})`);
+      continue;
+    }
+    const { cosKey } = parseUrlPath(imgUrl);
+    if (cosKey && (imgUrl.includes('myqcloud.com') || imgUrl.includes('cloud-service/api/file/cross'))) {
+      const newUrl = await urlReq(cosKey, bucket);
+      if (newUrl) markdown = markdown.replace(mdImg, `![${alt}](${newUrl})`);
+    }
+  }
+  return infoHtmlImgUrl(markdown, key => urlReq(key, bucket));
+};
+
+export const getFileNameFormUrl = (url: string): IUrlFileInfo => {
+  const info: IUrlFileInfo = { name: '', suffix: '' };
+  if (url) {
+    const nameUrl = url.substring(url.lastIndexOf('/') + 1);
+    const nameStr = nameUrl.split('?')[0];
+    const index = nameStr.lastIndexOf('.');
+    info.name = nameStr.substring(0, index);
+    info.suffix = nameStr.substring(index + 1);
+  }
+  return info;
 };

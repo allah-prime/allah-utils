@@ -30,6 +30,7 @@ export interface IRequestOption {
   | 'get'
   | 'post'
   | 'put'
+  | 'patch'
   | 'delete'
   | 'options'
   | 'head'
@@ -37,6 +38,7 @@ export interface IRequestOption {
   | 'GET'
   | 'POST'
   | 'PUT'
+  | 'PATCH'
   | 'DELETE'
   | 'OPTIONS'
   | 'HEAD'
@@ -217,6 +219,29 @@ export interface IRequestOption {
     dataKey?: string; // 数据字段名，默认 'result'
     successCode?: number | string | (number | string)[]; // 成功状态码值，默认 0
   };
+
+  /**
+   * 文件上传 FormData 中的文件 ID 字段名，默认 'fileId'
+   */
+  fileIdKey?: string;
+
+  /**
+   * 是否将 params.sort 的键名从驼峰转换为下划线格式
+   */
+  snakeCaseSort?: boolean;
+
+  /**
+   * SSE 流式请求配置
+   */
+  sseConfig?: ISseConfig;
+}
+
+export interface ISseConfig {
+  onSuccess?: (res: any) => void;
+  onError?: (err: any) => void;
+  onComplete?: (res: any) => void;
+  onUpdate?: (data: any) => void;
+  format?: (data: any) => any;
 }
 
 export declare type ICallBack = (data: any) => void;

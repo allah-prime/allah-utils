@@ -280,14 +280,123 @@ export interface IAntTreeNode {
   disabled?: boolean;
 }
 
-/** 权限枚举（公有 / 私有 / 登录可见 / 部门可见） */
-export enum AhPermissionEnum {
-  /** 公有 */
-  PUBLIC = 0,
-  /** 私有 */
-  PRIVATE = 1,
-  /** 登录后可以查看 */
-  LOGIN = 2,
-  /** 本部门可见/部门内可见 */
-  DEPT = 3
+/** 权限枚举（统一从 core/constants/comm 导出，避免重复定义） */
+export { AhPermissionEnum, EPermissionEnum } from '../../core/constants/comm';
+import { AhPermissionEnum } from '../../core/constants/comm';
+
+export type AhKey = string | number | bigint;
+
+export interface IOptions1 {
+  text: string;
+  id: string;
+  count?: number;
+  key?: AhKey;
 }
+
+export interface IOptions3 {
+  name: any;
+  value: any;
+  code: any;
+  key?: string | number;
+}
+
+export interface IOptions4 {
+  key: any;
+  title: any;
+}
+
+export interface IOptions5 extends IOptions3 {
+  pCode: any;
+}
+
+export interface IFileItem {
+  fileid: string;
+  filename: string;
+  filepath: string;
+  suffix: string;
+  type?: string;
+}
+
+export interface IFileItem2 {
+  fileId: string;
+  fileName: string;
+  filePath: string;
+  suffix: string;
+  type?: string;
+}
+
+export interface IFileObj2 {
+  fileList: IFileItem[];
+  typename: string;
+}
+
+export interface IVerInfo {
+  verNum: string;
+  sysName: string;
+  sysType: string;
+  upTime: number;
+  content: string;
+}
+
+export interface IAllList {
+  pushType: IOptions2[];
+  reformWay: IOptions2[];
+  stageOfBusiness: IOptions2[];
+  objectType: IOptions2[];
+}
+
+export interface ISysTree {
+  code: string;
+  pcode: string;
+  pCode: string;
+  name: string;
+  id?: string;
+  nodeType?: 1 | 0 | '1' | '0';
+  children?: ISysTree[];
+}
+
+export interface IWeCharTokenInfo {
+  code: string;
+  state: string;
+}
+
+export interface ISelectObj<T> {
+  selectKeyList: string[];
+  selectItemList: T[];
+  type?: string;
+}
+
+export interface IDynamicData {
+  key: string;
+  user: string;
+  active: string;
+  content: string;
+  time: string;
+}
+
+export type ITagOptDto = IOptions7<string> & {
+  color?: string;
+};
+
+export type IValidityBool = true | false;
+
+export const AhPermissionEnumOpts: IOptions7<number>[] = [
+  { label: '公有', value: AhPermissionEnum.PUBLIC, key: AhPermissionEnum.PUBLIC },
+  { label: '私有', value: AhPermissionEnum.PRIVATE, key: AhPermissionEnum.PRIVATE },
+  { label: '登录后可以查看', value: AhPermissionEnum.LOGIN, key: AhPermissionEnum.LOGIN }
+];
+
+export const IValidityNumOpts: IOptions7<number>[] = [
+  { label: '无效', value: 0, key: 0 },
+  { label: '有效', value: 1, key: 1 }
+];
+
+export const IYesNoNumOpts: IOptions7<number>[] = [
+  { label: '否', value: 0, key: 0 },
+  { label: '是', value: 1, key: 1 }
+];
+
+export const IValidityBoolOpts: IOptions7<boolean>[] = [
+  { label: '无效', value: false, key: 0 },
+  { label: '有效', value: true, key: 1 }
+];

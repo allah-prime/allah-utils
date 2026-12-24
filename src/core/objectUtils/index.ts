@@ -261,7 +261,35 @@ const objectUtils = {
       }
     }
     return true;
+  },
+
+  /**
+   * 获取最近几年的年份选项（id/text）
+   */
+  getYearOpt(num = 3): Array<{ id: number; text: number }> {
+    const yearList: Array<{ id: number; text: number }> = [];
+    const currentYear = new Date().getFullYear();
+    for (let i = 0; i < num; i += 1) {
+      const year = currentYear + i;
+      yearList.push({ id: year, text: year });
+    }
+    return yearList;
+  },
+
+  /**
+   * 获取最近几年的年份选项（label/value/key，向下取）
+   */
+  getYearOpts(num = 3): Array<{ label: string; value: number; key: number }> {
+    const yearList: Array<{ label: string; value: number; key: number }> = [];
+    const currentYear = new Date().getFullYear();
+    for (let i = 0; i < num; i += 1) {
+      const year = currentYear - i;
+      yearList.push({ label: `${year}`, value: year, key: year });
+    }
+    return yearList;
   }
 };
+
+export const { buildNullStr, getYearOpt, getYearOpts } = objectUtils;
 
 export default objectUtils;

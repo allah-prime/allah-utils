@@ -3,15 +3,26 @@
 // 核心工具函数（适用于 Node.js、UniApp、React Native 等）
 export { default as stringUtils } from './core/stringUtils';
 export { default as arrayUtils } from './core/arrayUtils';
-export { default as objectUtils } from './core/objectUtils';
-export { default as dateUtils, templateObj } from './core/dateUtils';
+export { default as objectUtils, buildNullStr, getYearOpt, getYearOpts } from './core/objectUtils';
+export { default as dateUtils, templateObj, UNITS } from './core/dateUtils';
+export type { DTimeType, DateTimeObject, IDiffTime } from './core/dateUtils';
 export { default as numberUtils } from './core/numberUtils';
 export { default as validationUtils } from './core/validationUtils';
 export { default as asyncUtils } from './core/asyncUtils';
-export { default as colorUtils } from './core/colorUtils';
-export { default as cryptoUtils } from './core/cryptoUtils';
+export { default as colorUtils, colorList, getColorByString, getRandomColor } from './core/colorUtils';
+export { default as cryptoUtils, webCrypto, WebCrypto } from './core/cryptoUtils';
 export { default as rsaUtils } from './core/rsaUtils';
 export type { RSAHashAlgorithm } from './core/rsaUtils';
+export {
+  default as gpsUtils,
+  calculateCenter,
+  gcjEncrypt,
+  gcjDecrypt,
+  gcjDecryptExact,
+  bdEncrypt,
+  bdDecrypt
+} from './core/gpsUtils';
+export type { IGpsPoint } from './core/gpsUtils';
 export {
   default as pageUtils,
   defTableData,
@@ -19,6 +30,7 @@ export {
   handleReqListParams
 } from './core/pageUtils';
 export { default as diffUtils } from './core/diffUtils';
+export type { DiffData, ISplitDiffRow } from './core/diffUtils';
 export { default as fileUtils } from './core/fileUtils';
 export * from './core/fileUtils';
 export { default as storageUtils } from './core/storageUtils';

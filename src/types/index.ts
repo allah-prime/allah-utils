@@ -5,3 +5,4 @@
 
 export * from './data';
 export * from './dbData';
+export type { ITablePage } from '../core/pageUtils';

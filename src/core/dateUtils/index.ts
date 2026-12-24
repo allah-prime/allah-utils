@@ -3,6 +3,53 @@
  */
 
 import dayjs, { Dayjs } from "dayjs";
+import duration from "dayjs/plugin/duration";
+
+dayjs.extend(duration);
+
+export const UNITS = {
+  年: 31557600000,
+  月: 2629800000,
+  天: 86400000,
+  小时: 3600000,
+  分钟: 60000,
+  秒: 1000
+};
+
+export type DTimeType = 'day' | 'hours' | 'minutes' | 'seconds';
+
+export interface IDiffTime {
+  day: number;
+  hours: number;
+  minutes: number;
+  seconds: number;
+  string: string;
+  isEnd: boolean;
+  value: number;
+}
+
+export interface DateTimeObject {
+  year: number;
+  month: number;
+  day: number;
+  weekday: number;
+  hours: number;
+  minutes: number;
+  time: string;
+  yearStr: string;
+  monthStr: string;
+  dayStr: string;
+  weekdayStr: string;
+  dateStr: string;
+  fullDateStr: string;
+  timeStr: string;
+  yearChinese: string;
+  monthChinese: string;
+  dayChinese: string;
+  dateChinese: string;
+  fullDateChinese: string;
+  timeChinese: string;
+}
 
 /**
  * 日期工具对象
@@ -299,6 +346,136 @@ const dateUtils = {
     }
     return res;
   },
+  /**
+   * 语义化时间（今天/昨天）
+   */
+  latelyTime(milliseconds: number, date: Date): string {
+    const time = date.getTime();
+    const newDate = new Date(time - milliseconds);
+    const hour = newDate.getHours() < 10 ? `0${newDate.getHours()}` : newDate.getHours();
+    const minute = newDate.getMinutes() < 10 ? `0${newDate.getMinutes()}` : newDate.getMinutes();
+    if (newDate.getDay() === date.getDay()) {
+      if (milliseconds > UNITS['小时']) {
+        return `${Math.floor(milliseconds / UNITS['小时'])}小时前`;
+      }
+      if (milliseconds > UNITS['分钟']) {
+        return `${Math.floor(milliseconds / UNITS['分钟'])}分钟前`;
+      }
+      return '刚刚';
+    }
+    return `昨天${hour}:${minute}`;
+  },
+
+  /**
+   * 计算时间差并返回中文倒计时字符串
+   */
+  diffTimeStr2(endDay: Dayjs, type: 1 | 2 | 3 | 4 = 1, defStr = '已结束'): string {
+    const diffDay = dayjs.duration(endDay.unix() * 1000 - dayjs().unix() * 1000);
+    const day = diffDay.days();
+    const hours = diffDay.hours();
+    const minutes = diffDay.minutes();
+    const seconds = diffDay.seconds();
+    let diffStr = '';
+    if (day > 0 && type >= 1) diffStr = `${day}天`;
+    if (hours > 0 && type >= 2) diffStr = `${diffStr}${hours}小时`;
+    if (minutes > 0 && type >= 3) diffStr = `${diffStr}${minutes}分钟`;
+    if (seconds > 0 && type >= 4) diffStr = `${diffStr}${seconds}秒`;
+    return diffStr || defStr;
+  },
+
+  /**
+   * 计算时间差对象
+   */
+  diffTimeObj(endDay: Dayjs, type: DTimeType): IDiffTime {
+    const diffObj: IDiffTime = {} as IDiffTime;
+    const diff = endDay.diff(dayjs(), type, true);
+    diffObj.isEnd = diff <= 0;
+    switch (type) {
+      case 'day':
+        diffObj.value = Math.floor(diff);
+        diffObj.string = `${Math.floor(diff)}天`;
+        break;
+      case 'hours':
+        diffObj.value = Math.floor(diff * 24);
+        diffObj.string = `${Math.floor(diff * 24)}小时`;
+        break;
+      case 'minutes':
+        diffObj.value = Math.floor(diff * 24 * 60);
+        diffObj.string = `${Math.floor(diff * 24 * 60)}分钟`;
+        break;
+      case 'seconds':
+        diffObj.value = Math.floor(diff * 24 * 60 * 60);
+        diffObj.string = `${Math.floor(diff * 24 * 60 * 60)}秒`;
+        break;
+      default:
+        break;
+    }
+    return diffObj;
+  },
+
+  /**
+   * 解析中文日期字符串，例如 "2025年9月20日"
+   */
+  parseChineseDate(dateStr: string): Dayjs | null {
+    const dateRegex = /^(\d{4})年(\d{1,2})月(\d{1,2})日$/;
+    const match = dateStr.match(dateRegex);
+    if (!match) return null;
+    const [, year, month, day] = match;
+    return dayjs(`${year}-${month}-${day}`);
+  },
+
+  /**
+   * 将日期拆分为普通与纯中文格式对象
+   */
+  parseDateToTimeObj(date: string | number | Date): DateTimeObject {
+    const dayjsDate = dayjs(date);
+    const year = dayjsDate.year();
+    const month = dayjsDate.month() + 1;
+    const day = dayjsDate.date();
+    const weekday = dayjsDate.day();
+    const hours = dayjsDate.hour();
+    const minutes = dayjsDate.minute();
+    const weekdays = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+    const numToChinese = (num: number) => {
+      const units = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+      if (num < 10) return units[num];
+      if (num < 20) return `十${num === 10 ? '' : units[num - 10]}`;
+      if (num < 100) {
+        return `${units[Math.floor(num / 10)]}十${num % 10 === 0 ? '' : units[num % 10]}`;
+      }
+      return num.toString();
+    };
+    const yearChinese = year
+      .toString()
+      .split('')
+      .map(n => numToChinese(Number(n)))
+      .join('');
+    const monthChinese = numToChinese(month);
+    const dayChinese = numToChinese(day);
+    return {
+      year,
+      month,
+      day,
+      weekday,
+      hours,
+      minutes,
+      time: dayjsDate.format('HH:mm'),
+      yearStr: `${year}年`,
+      monthStr: `${month}月`,
+      dayStr: `${day}日`,
+      weekdayStr: weekdays[weekday],
+      dateStr: `${year}年${month}月${day}日`,
+      fullDateStr: `${year}年${month}月${day}日 ${weekdays[weekday]}`,
+      timeStr: dayjsDate.format('HH:mm'),
+      yearChinese: `${yearChinese}年`,
+      monthChinese: `${monthChinese}月`,
+      dayChinese: `${dayChinese}日`,
+      dateChinese: `${yearChinese}年${monthChinese}月${dayChinese}日`,
+      fullDateChinese: `${yearChinese}年${monthChinese}月${dayChinese}日 ${weekdays[weekday]}`,
+      timeChinese: `${numToChinese(hours)}时${numToChinese(minutes)}分`
+    };
+  },
+
   /**
    * 等待延迟x秒
    */

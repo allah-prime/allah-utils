@@ -1,76 +1,124 @@
-import axios, { AxiosError, AxiosResponse } from 'axios';
+import { IRequestOption } from '../typings';
+
+declare const uni: any;
 
 /**
- * Resolve or reject a Promise based on response status.
- *
- * @param {Function} resolve A function that resolves the promise.
- * @param {Function} reject A function that rejects the promise.
- * @param {object} response The response.
+ * 把 headers 转成 uni.request 需要的纯对象，剔除 undefined/null 和空串。
+ * 避免 uni-h5 normalizeContentType 对 undefined 做 indexOf 时崩溃。
  */
-function settle(
-  resolve: (value: AxiosResponse<any>) => void,
-  reject: (reason?: any) => void,
-  response: AxiosResponse<any>
-) {
-  const validateStatus = response.config.validateStatus;
-  if (!response.status || !validateStatus || validateStatus(response.status)) {
-    resolve(response);
-  } else {
-    reject(
-      new AxiosError(
-        `Request failed with status code ${response.status}`,
-        [AxiosError.ERR_BAD_REQUEST, AxiosError.ERR_BAD_RESPONSE][
-        Math.floor(response.status / 100) - 4
-        ],
-        response.config,
-        response.request,
-        response
-      )
-    );
-  }
-}
-
-const uniRequest = axios.create({
-  withCredentials: false,
-  timeout: 6000
-});
-// @ts-ignore
-if (typeof uni !== 'undefined' && typeof uni.request !== 'undefined') {
-  // 自定义适配器，用来适配uniapp的语法
-  uniRequest.defaults.adapter = config => {
-    return new Promise((resolve, reject) => {
-      // @ts-ignore
-      uni.request({
-        // @ts-ignore
-        method: config.method!.toUpperCase(),
-        // @ts-ignore
-        url: config.url,
-        header: { ...config.headers },
-        data: config.data,
-        // @ts-ignore
-        responseType: config.responseType,
-        complete: (response: any) => {
-          // 处理响应
-          const res: any = {
-            data: response.data,
-            status: response.statusCode,
-            errMsg: response.errMsg,
-            header: response.header,
-            config: config,
-            request: response.request
-          };
-          // 根据返回状态处理
-          if (response.statusCode >= 200 && response.statusCode < 300) {
-            settle(resolve, reject, res);
-          } else {
-            reject(
-              new AxiosError(res.errMsg, AxiosError.ERR_BAD_RESPONSE, config, response.request, res)
-            );
-          }
+export const sanitizeUniHeaders = (headers: any): Record<string, string> => {
+  const out: Record<string, string> = {};
+  if (!headers) return out;
+  if (typeof headers.forEach === 'function') {
+    try {
+      headers.forEach((val: any, key: string) => {
+        if (val !== undefined && val !== null && val !== '') {
+          out[key] = String(val);
         }
       });
+      if (Object.keys(out).length) return out;
+    } catch {
+      // ignore, fallback
+    }
+  }
+  try {
+    Object.keys(headers).forEach(key => {
+      const val = headers[key];
+      if (val !== undefined && val !== null && val !== '') {
+        out[key] = String(val);
+      }
     });
-  };
-}
+  } catch {
+    // ignore
+  }
+  return out;
+};
+
+/**
+ * 兼容 SSE 的 uni.request 直接封装
+ */
+export const getUniSseReq = (
+  url: string,
+  config: {
+    data: any;
+    header: any;
+  },
+  event?: IRequestOption['sseConfig']
+) => {
+  return uni.request({
+    url,
+    method: 'POST',
+    header: {
+      Accept: 'text/event-stream',
+      ...(config.header || {})
+    },
+    data: config.data,
+    enableChunked: true,
+    responseType: 'arraybuffer',
+    ...(event as any),
+    timeout: 0
+  });
+};
+
+/**
+ * 纯 uni.request Promise wrapper（不依赖 axios）。
+ * 输入类 axios config：{ url, method, headers, data, responseType, timeout, withCredentials }
+ * 输出类 axios response：{ data, status, statusText, headers, config, request }
+ */
+const uniRequest = (config: any = {}): Promise<any> => {
+  return new Promise((resolve, reject) => {
+    const url: string = config.url;
+    if (!url) {
+      const err: any = new Error('无效的请求地址');
+      err.code = 'ERR_BAD_REQUEST';
+      err.config = config;
+      reject(err);
+      return;
+    }
+    if (typeof uni === 'undefined' || typeof uni.request !== 'function') {
+      const err: any = new Error('当前环境不支持 uni.request');
+      err.code = 'ERR_NOT_SUPPORT';
+      err.config = config;
+      reject(err);
+      return;
+    }
+    uni.request({
+      method: (config.method || 'get').toString().toUpperCase(),
+      url,
+      header: sanitizeUniHeaders(config.headers),
+      data: config.data,
+      responseType: config.responseType,
+      timeout: config.timeout,
+      withCredentials: !!config.withCredentials,
+      complete: (response: any) => {
+        const status = response.statusCode;
+        const res: any = {
+          data: response.data,
+          status,
+          statusText: response.errMsg,
+          headers: response.header,
+          config,
+          request: response
+        };
+        if (typeof status === 'number' && status >= 200 && status < 300) {
+          resolve(res);
+        } else {
+          const err: any = new Error(response.errMsg || `Request failed with status code ${status}`);
+          err.code = status ? 'ERR_BAD_RESPONSE' : 'ERR_NETWORK';
+          err.config = config;
+          err.response = res;
+          reject(err);
+        }
+      },
+      fail: (err: any) => {
+        const e: any = new Error(err && err.errMsg ? err.errMsg : '网络请求失败');
+        e.code = 'ERR_NETWORK';
+        e.config = config;
+        e.request = err;
+        reject(e);
+      }
+    });
+  });
+};
 
 export default uniRequest;

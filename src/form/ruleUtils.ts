@@ -6,14 +6,14 @@ import type { IJsonRuleItem } from './types';
 
 export const showPicker: string[] = ['date', 'dateYear', 'dateTime', 'datetime', 'dateRange'];
 
-const selectRuleOptions: { label: string; value: string }[] = [
+export const selectRuleOptions: { label: string; value: string }[] = [
   { label: '等于', value: 'eq' },
   { label: '不等于', value: 'neq' },
   { label: '包含', value: 'in' },
   { label: '不包含', value: 'nin' }
 ];
 
-const digitOptions: { label: string; value: string }[] = [
+export const digitOptions: { label: string; value: string }[] = [
   { label: '等于', value: 'eq' },
   { label: '不等于', value: 'neq' },
   { label: '大于', value: 'gt' },
@@ -22,12 +22,12 @@ const digitOptions: { label: string; value: string }[] = [
   { label: '小于等于', value: 'lte' }
 ];
 
-const switchOptions: { label: string; value: string }[] = [
+export const switchOptions: { label: string; value: string }[] = [
   { label: '等于', value: 'eq' },
   { label: '不等于', value: 'neq' }
 ];
 
-const formRuleObj: Record<string, { label: string; value: string }[]> = {
+export const formRuleObj: Record<string, { label: string; value: string }[]> = {
   checkbox: selectRuleOptions,
   select: selectRuleOptions,
   radio: selectRuleOptions,
@@ -42,8 +42,44 @@ const formRuleObj: Record<string, { label: string; value: string }[]> = {
 
 export type IFormRuleObjKey = keyof typeof formRuleObj;
 
+/** 可以校验长度的类型 */
+export const canValidateLengthType: string[] = ['text', 'textarea', 'checkbox', 'select'];
+
+/** 类型对应的校验 type */
+export const validateType: Record<string, string> = {
+  text: 'string',
+  textarea: 'string',
+  checkbox: 'array',
+  select: 'array',
+  digit: 'number'
+};
+
+/** 表单规则默认值 */
+export const defaultFormValue = [
+  {
+    event: 'show',
+    all: [
+      {
+        connect: 'start'
+      }
+    ]
+  }
+];
+
+/** 可以使用字典的类型 */
+export const useDicGroupKeyList: string[] = ['checkbox', 'select', 'radio'];
+/** 数字的类型 */
+export const useDigitTypeList: string[] = ['digit'];
 /** 年份的类型 */
 export const useYearTypeList: string[] = ['date', 'dateYear'];
+/** 开关的类型 */
+export const useSwitchTypeList: string[] = ['switch'];
+/** 文本的类型 */
+export const useTextTypeList: string[] = ['text', 'textarea'];
+/** 自定义渲染的类型（使用正则表达式） */
+export const useCustomRenderTypeList: string[] = ['customRender'];
+/** 可以显示占位符的组件类型 */
+export const canShowPlaceholder: string[] = ['text', 'digit', 'textarea', 'select'];
 
 /**
  * 通用比较操作符处理函数
@@ -52,7 +88,7 @@ export const useYearTypeList: string[] = ['date', 'dateYear'];
  * @param expectedValue 期望值 - 用于比较的目标值
  * @returns 返回比较结果，true表示符合条件，false表示不符合
  */
-const executeComparison = (operator: string, actualValue: any, expectedValue: any): boolean => {
+export const executeComparison = (operator: string, actualValue: any, expectedValue: any): boolean => {
   switch (operator) {
     case 'eq':
       return actualValue === expectedValue;
@@ -75,7 +111,7 @@ const executeComparison = (operator: string, actualValue: any, expectedValue: an
  * 对数字类型字段的校验
  * @returns 返回校验结果，true表示通过，false表示不通过
  */
-const validateRulesDigit = (item: IJsonRuleItem, value: any): boolean => {
+export const validateRulesDigit = (item: IJsonRuleItem, value: any): boolean => {
   return executeComparison(item.operator, value, item.value);
 };
 
@@ -84,7 +120,7 @@ const validateRulesDigit = (item: IJsonRuleItem, value: any): boolean => {
  * @param value 需要校验的日期值，会提取年份进行比较
  * @returns 返回校验结果，true表示通过，false表示不通过
  */
-const validateRulesDateYear = (item: IJsonRuleItem, value: any): boolean => {
+export const validateRulesDateYear = (item: IJsonRuleItem, value: any): boolean => {
   const actualYear = new Date(value).getFullYear();
   const expectedYear = new Date(item.value).getFullYear();
   return executeComparison(item.operator, actualYear, expectedYear);
@@ -95,7 +131,7 @@ const validateRulesDateYear = (item: IJsonRuleItem, value: any): boolean => {
  * @param value 需要校验的日期值，会转换为时间戳进行比较
  * @returns 返回校验结果，true表示通过，false表示不通过
  */
-const validateRulesDate = (item: IJsonRuleItem, value: any): boolean => {
+export const validateRulesDate = (item: IJsonRuleItem, value: any): boolean => {
   const actualDate = new Date(value).getTime();
   const expectedDate = new Date(item.value).getTime();
   return executeComparison(item.operator, actualDate, expectedDate);
@@ -105,7 +141,7 @@ const validateRulesDate = (item: IJsonRuleItem, value: any): boolean => {
  * 对开关类型字段的校验
  * @returns 返回校验结果，true表示通过，false表示不通过
  */
-const validateRulesSwitch = (item: IJsonRuleItem, value: any): boolean => {
+export const validateRulesSwitch = (item: IJsonRuleItem, value: any): boolean => {
   return executeComparison(item.operator, value, item.value);
 };
 
@@ -113,7 +149,7 @@ const validateRulesSwitch = (item: IJsonRuleItem, value: any): boolean => {
  * 对文本类型字段（text、textarea）的校验
  * @returns 返回校验结果，true表示通过，false表示不通过
  */
-const validateRulesText = (item: IJsonRuleItem, value: any): boolean => {
+export const validateRulesText = (item: IJsonRuleItem, value: any): boolean => {
   // 将值转换为字符串进行比较
   const stringValue = String(value);
   const stringItemValue = String(item.value);
@@ -135,7 +171,7 @@ const validateRulesText = (item: IJsonRuleItem, value: any): boolean => {
  * @param item 规则项，value 为正则表达式字符串
  * @returns 返回校验结果，true表示通过，false表示不通过
  */
-const validateRulesCustomRender = (item: IJsonRuleItem, value: any): boolean => {
+export const validateRulesCustomRender = (item: IJsonRuleItem, value: any): boolean => {
   if (!value && value !== 0 && value !== false) {
     return false;
   }
@@ -165,7 +201,7 @@ const validateRulesCustomRender = (item: IJsonRuleItem, value: any): boolean => 
  * @param value 需要校验的选项值数组，默认为空数组
  * @returns 返回校验结果，true表示通过，false表示不通过
  */
-const validateRulesOptions = (item: IJsonRuleItem, value: any[] = []): boolean => {
+export const validateRulesOptions = (item: IJsonRuleItem, value: any[] = []): boolean => {
   if (value.length === 0) {
     return false;
   }

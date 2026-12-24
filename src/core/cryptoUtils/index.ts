@@ -1,5 +1,8 @@
 import CryptoJS from 'crypto-js';
 import { v4 as uuidv4 } from 'uuid';
+import webCrypto from './webCrypto';
+
+export { webCrypto, webCrypto as WebCrypto };
 
 /**
  * 检测是否为浏览器环境
@@ -531,7 +534,12 @@ const cryptoUtils = {
    */
   getUuid(): string {
     return uuidv4();
-  }
+  },
+
+  /**
+   * Web Crypto / crypto-js 对称加解密与 SHA-256 工具
+   */
+  webCrypto
 };
 
 export default cryptoUtils;

@@ -41,9 +41,9 @@ export declare type ValueType = SingleValueType | SingleValueType[];
 export type UploadFileStatus = 'error' | 'success' | 'done' | 'uploading' | 'removed' | 'waiting';
 
 /**
- * 权限枚举
+ * 权限枚举（公有 / 私有 / 登录可见 / 部门可见）
  */
-export enum EPermissionEnum {
+export enum AhPermissionEnum {
   /**
    * 公有
    */
@@ -61,6 +61,11 @@ export enum EPermissionEnum {
    */
   DEPT = 3
 }
+
+/** @deprecated 请统一使用 AhPermissionEnum */
+export const EPermissionEnum = AhPermissionEnum;
+/** @deprecated 请统一使用 AhPermissionEnum */
+export type EPermissionEnum = AhPermissionEnum;
 
 export interface UploadFile<T = any> {
   uid: string;
@@ -149,7 +154,7 @@ export interface IFileObjVoBase extends UploadFile {
   /**
    * 文件的权限 - 0 公开，1 私有，2 登录后可以查看
    */
-  permission?: EPermissionEnum;
+  permission?: AhPermissionEnum;
   /**
    * 后缀
    */

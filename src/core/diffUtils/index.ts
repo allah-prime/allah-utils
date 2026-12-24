@@ -1,5 +1,15 @@
-import { Change, diffArrays, diffChars } from 'diff';
+import { Change, diffArrays, diffChars, diffLines } from 'diff';
 import arrayUtils from '../arrayUtils';
+
+/** split 视图对齐行：左右各一格，缺侧为占位空格 */
+export interface ISplitDiffRow {
+  /** same 双侧同文 / changed 双侧配对改写 / removed 仅左 / added 仅右 */
+  type: 'same' | 'changed' | 'removed' | 'added';
+  oldLine?: string;
+  newLine?: string;
+  oldNo?: number;
+  newNo?: number;
+}
 
 export default class DiffUtils {
   /**
@@ -224,6 +234,61 @@ export default class DiffUtils {
     });
 
     return result;
+  };
+
+  /**
+   * 行级 split diff：把新旧文本按 diffLines 对齐成行，
+   * 连续的删除+新增按序配对成 changed，剩余落单行为 removed / added。
+   * 行号从 1 开始，仅在有内容的一侧给出。
+   */
+  static buildSplitDiffRows = (
+    oldText?: string | null,
+    newText?: string | null
+  ): ISplitDiffRow[] => {
+    const changes = diffLines(oldText || '', newText || '');
+    const rows: ISplitDiffRow[] = [];
+    const pendingRemoved: { text: string; no: number }[] = [];
+    const pendingAdded: { text: string; no: number }[] = [];
+    let oldNo = 0;
+    let newNo = 0;
+
+    const splitLines = (value: string): string[] =>
+      value === '' ? [] : value.replace(/\r?\n$/, '').split(/\r?\n/);
+
+    const flush = () => {
+      const count = Math.max(pendingRemoved.length, pendingAdded.length);
+      for (let i = 0; i < count; i++) {
+        const removed = pendingRemoved[i];
+        const added = pendingAdded[i];
+        rows.push({
+          type: removed && added ? 'changed' : removed ? 'removed' : 'added',
+          oldLine: removed?.text,
+          newLine: added?.text,
+          oldNo: removed?.no,
+          newNo: added?.no
+        });
+      }
+      pendingRemoved.length = 0;
+      pendingAdded.length = 0;
+    };
+
+    changes.forEach(change => {
+      const lines = splitLines(change.value || '');
+      if (change.added) {
+        lines.forEach(text => pendingAdded.push({ text, no: (newNo += 1) }));
+      } else if (change.removed) {
+        lines.forEach(text => pendingRemoved.push({ text, no: (oldNo += 1) }));
+      } else {
+        flush();
+        lines.forEach(text => {
+          oldNo += 1;
+          newNo += 1;
+          rows.push({ type: 'same', oldLine: text, newLine: text, oldNo, newNo });
+        });
+      }
+    });
+    flush();
+    return rows;
   };
 }
 

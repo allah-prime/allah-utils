@@ -5,7 +5,36 @@ import cookieUtils from '../../browser/cookieUtils';
 import uniRequest from './../uniRequest';
 import axios from 'axios';
 import { buildQueryParams } from '../../browser/urlUtils';
+import { colorList, getColorByString, getRandomColor } from '../../core/colorUtils';
 import stringUtils from '../../core/stringUtils';
+
+export { colorList, getColorByString, getRandomColor };
+
+/**
+ * Promise 延迟器
+ */
+export const zlDelay = (time: number): Promise<string> => {
+  return new Promise(resolve => {
+    setTimeout(() => {
+      resolve('');
+    }, time);
+  });
+};
+
+const unwrapStoredString = (raw: string | null): string => {
+  if (!raw) {
+    return '';
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed?.type === 'string' && typeof parsed.data === 'string') {
+      return parsed.data;
+    }
+  } catch {
+    // 原始字符串，直接返回
+  }
+  return raw;
+};
 
 const isExit = (str?: string | number) => {
   if (str === '') {
@@ -83,6 +112,14 @@ export const requestErrorIntercept = (url: string, options: IRequestOption) => {
     }
     // 合并下
     newOptions.params = { ...noFilterField, ...newOptions.params };
+    if (newOptions.snakeCaseSort) {
+      const sort = newOptions.params?.sort;
+      if (sort && typeof sort === 'object' && !Array.isArray(sort)) {
+        newOptions.params.sort = Object.fromEntries(
+          Object.entries(sort).map(([k, v]) => [k.replace(/[A-Z]/g, m => `_${m.toLowerCase()}`), v])
+        );
+      }
+    }
   }
 
   // 处理cookie相关逻辑
@@ -136,24 +173,26 @@ export const requestErrorIntercept = (url: string, options: IRequestOption) => {
   }
 
   if (typeof sessionStorage !== 'undefined') {
-    // 获取要添加token的url
-    const tokenUrl: string = sessionStorage.getItem('tokenUrl') || '';
-    // 请求的地址判断
-    if (url.search(tokenUrl) !== -1) {
+    // 获取要添加token的url（兼容 ZlStorage 包装后的 JSON 字符串）
+    const tokenUrl: string = unwrapStoredString(sessionStorage.getItem('tokenUrl'));
+    // 请求的地址判断（空字符串不能参与 search，否则会匹配所有请求）
+    if (tokenUrl && url && url.search(tokenUrl) !== -1) {
       // 如果没有配置请求头，就给一个默认的对象
       if (!newOptions.headers) {
         newOptions.headers = {};
       }
       if (!newOptions.headers.Authorization) {
-        const authorization =
-          sessionStorage.getItem('jwtToken') || localStorage.getItem('jwtToken');
+        const rawAuth =
+          sessionStorage.getItem('jwtToken') ||
+          (typeof localStorage !== 'undefined' ? localStorage.getItem('jwtToken') : null);
+        const authorization = unwrapStoredString(rawAuth);
         if (authorization) {
           newOptions.headers.Authorization = authorization;
         }
         delete newOptions.headers.authorization;
       }
-    } else {
-      delete newOptions.headers!.usertoken;
+    } else if (newOptions.headers) {
+      delete newOptions.headers.usertoken;
     }
   }
   newOptions.method = newOptions.method?.toLowerCase() as IRequestOption['method'];
@@ -197,6 +236,7 @@ export const requestErrorIntercept = (url: string, options: IRequestOption) => {
   }
   // 如果是上传的文件
   if (newOptions.manner === 'file') {
+    const fileIdKey = newOptions.fileIdKey || 'fileId';
     // 完整表单
     const formData = new FormData();
     if (Array.isArray(newOptions.params)) {
@@ -207,7 +247,7 @@ export const requestErrorIntercept = (url: string, options: IRequestOption) => {
             type: 'application/octet-stream',
             name: item.name
           } as any);
-          formData.append('fileId', item.fileId);
+          formData.append(fileIdKey, item[fileIdKey] ?? item.fileId);
         } else {
           formData.append('file', item);
         }
@@ -218,10 +258,10 @@ export const requestErrorIntercept = (url: string, options: IRequestOption) => {
         type: 'application/octet-stream',
         name: newOptions.params.name
       } as any);
-      formData.append('fileId', newOptions.params.fileId);
+      formData.append(fileIdKey, newOptions.params[fileIdKey] ?? newOptions.params.fileId);
     } else {
       formData.append('file', newOptions.params);
-      formData.append('fileId', newOptions.params.fileId);
+      formData.append(fileIdKey, newOptions.params[fileIdKey] ?? newOptions.params.fileId);
     }
     newOptions.params = formData;
     newOptions.data = formData;
@@ -236,19 +276,6 @@ export const requestErrorIntercept = (url: string, options: IRequestOption) => {
   newOptions.url = url;
   return newOptions;
 };
-
-export const colorList = [
-  '#2db7f5',
-  '#87d068',
-  '#108ee9',
-  '#f50',
-  '#e6f7ff',
-  '#d4387e',
-  '#ffc1a5',
-  '#781db3',
-  '#096de0',
-  '#e79908'
-];
 
 /**
  * 请求错误拦截——后台返回错误数据的拦截，到这里的话，相当于http状态码的校验已经通过了
@@ -269,9 +296,7 @@ export const responseErrorIntercept = (
   }
   // 判断是否是开发环境
   if (newOptions.showLog && !newOptions.isFile) {
-    // 获取0到5之间的随机数
-    const random = Math.floor(Math.random() * colorList.length);
-    console.log(`%c ${new Date().toLocaleString()}本次请求信息：`, `color:${colorList[random]}`, {
+    console.log(`%c ${new Date().toLocaleString()}本次请求信息：`, `color:${getRandomColor()}`, {
       url,
       req: newOptions.params,
       res: data,

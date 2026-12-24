@@ -146,6 +146,8 @@ export enum CycmEnumFileType {
   SmartEvidence = 31,
   SmartResult = 32,
   VideoInspection = 33,
+  /** 智慧物联AI证据视频 */
+  SmartEvidenceVideo = 34,
   Others = 99
 }
 
