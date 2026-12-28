@@ -62,10 +62,18 @@ export const getUniSseReq = (
 
 /**
  * 纯 uni.request Promise wrapper（不依赖 axios）。
- * 输入类 axios config：{ url, method, headers, data, responseType, timeout, withCredentials }
+ * 支持两种调用签名：
+ * - `uniRequest(config)`：输入类 axios config `{ url, method, headers, data, responseType, timeout, withCredentials }`
+ * - `uniRequest(url, config)`：兼容 `request/index.ts` 双参数调用（以首个字符串 `url` 为准）
  * 输出类 axios response：{ data, status, statusText, headers, config, request }
  */
-const uniRequest = (config: any = {}): Promise<any> => {
+function uniRequest(config?: any): Promise<any>;
+function uniRequest(url: string, config?: any): Promise<any>;
+function uniRequest(urlOrConfig: any = {}, maybeConfig?: any): Promise<any> {
+  const config: any =
+    typeof urlOrConfig === 'string'
+      ? { ...(maybeConfig || {}), url: urlOrConfig || maybeConfig?.url }
+      : (urlOrConfig || {});
   return new Promise((resolve, reject) => {
     const url: string = config.url;
     if (!url) {
@@ -119,6 +127,6 @@ const uniRequest = (config: any = {}): Promise<any> => {
       }
     });
   });
-};
+}
 
 export default uniRequest;
