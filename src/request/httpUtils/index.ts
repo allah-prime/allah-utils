@@ -334,8 +334,13 @@ export const responseErrorIntercept = (
     }
 
     if (isSuccess) {
-      // 缓存操作
-      if (newOptions.cacheData && newOptions.cacheKey && typeof sessionStorage !== 'undefined') {
+      // 兼容独立调用 responseErrorIntercept 的旧版 sessionStorage 缓存；经 request/index.ts 调用时由 requestCache 统一托管
+      if (
+        !(newOptions as any).__managedByRequestCache &&
+        newOptions.cacheData &&
+        newOptions.cacheKey &&
+        typeof sessionStorage !== 'undefined'
+      ) {
         newOptions.cacheControl = newOptions.cacheControl || 30000;
         const cacheData: ICacheData = {
           // 30秒内不会有新请求出去

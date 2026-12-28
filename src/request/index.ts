@@ -7,8 +7,10 @@ export type { IRequestOption, ICacheData, ICallBack, ISseConfig };
 export { codeMessage, defOption, isAbortLikeError, shouldApplyHttpTimeout, sseDefaultFormat };
 export { default as uniRequest, sanitizeUniHeaders, getUniSseReq } from './uniRequest';
 export { default as ReqQueue } from './ReqQueue';
+export * from './requestCache';
 export { zlDelay, handleReqListParams, requestErrorIntercept, responseErrorIntercept } from './httpUtils';
 import { generateFetchRequest, getRequestUtils, requestErrorIntercept, responseErrorIntercept } from './httpUtils';
+import { buildRequestCacheKey, cachedRequest, invalidateRequestCache } from './requestCache';
 import ReqQueue from './ReqQueue';
 import cryptoUtils from '../core/cryptoUtils';
 
@@ -105,310 +107,343 @@ const binRequest = async (
   if (url.length === 0) {
     return Promise.reject(new Error('无效的请求地址'));
   }
-  // 如果开启了缓存
-  if (option.cacheData && typeof sessionStorage !== 'undefined') {
-    const cacheKey = url + JSON.stringify(option.params);
-    option.cacheKey = cacheKey;
-    // 拿到缓存的数据
-    const cacheData: ICacheData = JSON.parse(sessionStorage.getItem(cacheKey) || '{}');
-    // 判断是否有效
-    if (new Date().getTime() < cacheData.expires) {
-      // 有效
-      return new Promise(resolve => resolve(cacheData.data));
+
+  const runInvalidate = () => {
+    const targets = option.invalidateCache;
+    if (!targets) {
+      return;
     }
-  }
-  const requestUtil: any = getRequestUtils(option);
-  // 判断是否外部接口
-  if (option.isExternal) {
-    return requestUtil(url, option as any).then((resJson: any) => {
-      if (callback) {
-        return callback(resJson);
+    const list = Array.isArray(targets) ? targets : [targets];
+    for (let i = 0; i < list.length; i += 1) {
+      if (list[i]) {
+        invalidateRequestCache(list[i], option.cacheScope);
       }
-      return resJson;
-    });
-  }
-  // 检查参数
-  const newOptions = requestErrorIntercept(url, option);
-  let abortTimer: ReturnType<typeof setTimeout> | undefined;
-  let requestController: AbortController | undefined;
-  const clearAbortTimer = () => {
-    if (abortTimer) {
-      clearTimeout(abortTimer);
-      abortTimer = undefined;
     }
   };
-  if (typeof AbortController !== 'undefined') {
-    requestController = new AbortController();
-    newOptions.signal = requestController.signal;
-    const upstreamSignal = option.signal as AbortSignal | undefined;
-    if (upstreamSignal?.aborted) {
-      requestController.abort();
-    } else {
-      upstreamSignal?.addEventListener('abort', () => requestController?.abort(), { once: true });
-    }
-    // SSE 流可能持续数分钟，不能套普通 HTTP 默认超时；取消只走调用方 signal
-    if (option.reqEnv !== 'rn' && shouldApplyHttpTimeout(option.reqType) && newOptions.timeout) {
-      abortTimer = setTimeout(() => {
-        requestController?.abort();
-      }, newOptions.timeout);
-    }
-  }
-  if (option.reqType === 'sse') {
-    try {
-      const requestUrl = newOptions.url || url;
-      if (!requestUrl) {
-        return Promise.reject(new Error('无效的请求地址'));
-      }
 
-      const sseHeaders: Record<string, string> = {
-        Accept: 'text/event-stream',
-        'Content-Type': 'application/json;charset=utf-8'
-      };
-      const rawHeaders = (newOptions.headers || {}) as Record<string, any>;
-      Object.keys(rawHeaders).forEach(key => {
-        const val = rawHeaders[key];
-        if (typeof val === 'string' && val) {
-          sseHeaders[key] = val;
+  const executeNetworkRequest = async (isBackground = false): Promise<any> => {
+    const requestUtil: any = getRequestUtils(option);
+    // 判断是否外部接口
+    if (option.isExternal) {
+      return requestUtil(url, option as any).then((resJson: any) => {
+        runInvalidate();
+        if (callback) {
+          return callback(resJson);
         }
+        return resJson;
       });
-      const ctKey = Object.keys(sseHeaders).find(k => k.toLowerCase() === 'content-type');
-      if (!ctKey) {
-        sseHeaders['Content-Type'] = 'application/json;charset=utf-8';
+    }
+    // 检查参数
+    const newOptions = requestErrorIntercept(url, option);
+    (newOptions as any).__managedByRequestCache = true;
+    let abortTimer: ReturnType<typeof setTimeout> | undefined;
+    let requestController: AbortController | undefined;
+    const clearAbortTimer = () => {
+      if (abortTimer) {
+        clearTimeout(abortTimer);
+        abortTimer = undefined;
       }
-
-      const formatFun = newOptions.sseConfig?.format || sseDefaultFormat;
-      const sseMethod = (newOptions.method || 'POST').toString().toUpperCase();
-      const sseIsGet = sseMethod === 'GET' || sseMethod === 'HEAD';
-      const sseFetchInit = (): RequestInit => {
-        const headers = { ...sseHeaders };
-        if (sseIsGet) {
-          const contentTypeKey = Object.keys(headers).find(key => key.toLowerCase() === 'content-type');
-          if (contentTypeKey) delete headers[contentTypeKey];
+    };
+    if (typeof AbortController !== 'undefined') {
+      requestController = new AbortController();
+      newOptions.signal = requestController.signal;
+      const upstreamSignal = option.signal as AbortSignal | undefined;
+      if (upstreamSignal?.aborted) {
+        requestController.abort();
+      } else {
+        upstreamSignal?.addEventListener('abort', () => requestController?.abort(), { once: true });
+      }
+      // SSE 流可能持续数分钟，不能套普通 HTTP 默认超时；取消只走调用方 signal
+      if (option.reqEnv !== 'rn' && shouldApplyHttpTimeout(option.reqType) && newOptions.timeout) {
+        abortTimer = setTimeout(() => {
+          requestController?.abort();
+        }, newOptions.timeout);
+      }
+    }
+    if (option.reqType === 'sse') {
+      try {
+        const requestUrl = newOptions.url || url;
+        if (!requestUrl) {
+          return Promise.reject(new Error('无效的请求地址'));
         }
-        return {
-          method: sseMethod,
-          headers,
-          signal: newOptions.signal,
-          ...(sseIsGet ? {} : { body: JSON.stringify(newOptions.data ?? {}) })
-        };
-      };
 
-      // App 的 uni.request 无 onChunkReceived，走 plus.net.XMLHttpRequest
-      const PlusXHR = (globalThis as any).plus?.net?.XMLHttpRequest as (new () => any) | undefined;
-      if (typeof PlusXHR === 'function') {
-        const xhr = new PlusXHR();
-        let lastLength = 0;
-        let finished = false;
-        const pushDelta = () => {
-          const text = typeof xhr.responseText === 'string' ? xhr.responseText : '';
-          if (text.length <= lastLength) return;
-          const chunk = text.slice(lastLength);
-          lastLength = text.length;
-          if (chunk) {
-            newOptions.sseConfig?.onUpdate?.(formatFun(chunk));
-          }
+        const sseHeaders: Record<string, string> = {
+          Accept: 'text/event-stream',
+          'Content-Type': 'application/json;charset=utf-8'
         };
-        const finish = (ok: boolean, status?: number) => {
-          if (finished) return;
-          finished = true;
-          if (ok) {
-            newOptions.sseConfig?.onSuccess?.(xhr);
-            newOptions.sseConfig?.onComplete?.(xhr);
-          } else {
-            newOptions.sseConfig?.onError?.({
-              status,
-              msg: `SSE 请求失败: ${status ?? 'network'}`
+        const rawHeaders = (newOptions.headers || {}) as Record<string, any>;
+        Object.keys(rawHeaders).forEach(key => {
+          const val = rawHeaders[key];
+          if (typeof val === 'string' && val) {
+            sseHeaders[key] = val;
+          }
+        });
+        const ctKey = Object.keys(sseHeaders).find(k => k.toLowerCase() === 'content-type');
+        if (!ctKey) {
+          sseHeaders['Content-Type'] = 'application/json;charset=utf-8';
+        }
+
+        const formatFun = newOptions.sseConfig?.format || sseDefaultFormat;
+        const sseMethod = (newOptions.method || 'POST').toString().toUpperCase();
+        const sseIsGet = sseMethod === 'GET' || sseMethod === 'HEAD';
+        const sseFetchInit = (): RequestInit => {
+          const headers = { ...sseHeaders };
+          if (sseIsGet) {
+            const contentTypeKey = Object.keys(headers).find(key => key.toLowerCase() === 'content-type');
+            if (contentTypeKey) delete headers[contentTypeKey];
+          }
+          return {
+            method: sseMethod,
+            headers,
+            signal: newOptions.signal,
+            ...(sseIsGet ? {} : { body: JSON.stringify(newOptions.data ?? {}) })
+          };
+        };
+
+        // App 的 uni.request 无 onChunkReceived，走 plus.net.XMLHttpRequest
+        const PlusXHR = (globalThis as any).plus?.net?.XMLHttpRequest as (new () => any) | undefined;
+        if (typeof PlusXHR === 'function') {
+          const xhr = new PlusXHR();
+          let lastLength = 0;
+          let finished = false;
+          const pushDelta = () => {
+            const text = typeof xhr.responseText === 'string' ? xhr.responseText : '';
+            if (text.length <= lastLength) return;
+            const chunk = text.slice(lastLength);
+            lastLength = text.length;
+            if (chunk) {
+              newOptions.sseConfig?.onUpdate?.(formatFun(chunk));
+            }
+          };
+          const finish = (ok: boolean, status?: number) => {
+            if (finished) return;
+            finished = true;
+            if (ok) {
+              newOptions.sseConfig?.onSuccess?.(xhr);
+              newOptions.sseConfig?.onComplete?.(xhr);
+            } else {
+              newOptions.sseConfig?.onError?.({
+                status,
+                msg: `SSE 请求失败: ${status ?? 'network'}`
+              });
+            }
+          };
+          xhr.onreadystatechange = () => {
+            if (xhr.readyState === 3 || xhr.readyState === 4) {
+              pushDelta();
+            }
+            if (xhr.readyState === 4) {
+              const status = Number(xhr.status) || 0;
+              finish(status >= 200 && status < 300, status);
+            }
+          };
+          xhr.onerror = () => finish(false, Number(xhr.status) || 0);
+          const abort = () => {
+            try {
+              xhr.abort();
+            } catch {
+              // ignore
+            }
+          };
+          try {
+            xhr.open(sseMethod, requestUrl);
+            Object.keys(sseHeaders).forEach(key => {
+              try {
+                xhr.setRequestHeader(key, sseHeaders[key]);
+              } catch {
+                // ignore invalid header
+              }
+            });
+            newOptions.signal?.addEventListener?.('abort', abort, { once: true });
+            xhr.send(sseIsGet ? null : JSON.stringify(newOptions.data ?? {}));
+          } catch (err) {
+            finish(false);
+            newOptions.sseConfig?.onError?.(err);
+          }
+          return { abort };
+        }
+
+        const originalFetch = generateFetchRequest();
+        const isBrowser = typeof window !== 'undefined' && typeof document !== 'undefined';
+        if ((isBrowser || option.reqEnv === 'fetch') && originalFetch) {
+          const useCallbackMode = typeof newOptions.sseConfig?.onUpdate === 'function';
+          if (useCallbackMode) {
+            (async () => {
+              try {
+                const response = await originalFetch(requestUrl, sseFetchInit());
+                if (!response.ok) {
+                  newOptions.sseConfig?.onError?.({
+                    status: response.status,
+                    msg: `SSE 请求失败: ${response.status}`
+                  });
+                  return;
+                }
+                newOptions.sseConfig?.onSuccess?.(response);
+                if (response.status === 204 || !response.body) {
+                  newOptions.sseConfig?.onComplete?.(response);
+                  return;
+                }
+                const reader = response.body.getReader();
+                const decoder = new TextDecoder('utf-8');
+                while (true) {
+                  const { done, value } = await reader.read();
+                  if (done) break;
+                  const text = decoder.decode(value, { stream: true });
+                  if (text) {
+                    newOptions.sseConfig?.onUpdate?.(formatFun(text));
+                  }
+                }
+                newOptions.sseConfig?.onComplete?.(response);
+              } catch (e) {
+                newOptions.sseConfig?.onError?.(e);
+              }
+            })();
+            return {
+              abort: () => requestController?.abort()
+            };
+          }
+
+          const response = await originalFetch(requestUrl, sseFetchInit());
+          if (!response?.ok) {
+            let errorMessage = `SSE 请求失败: HTTP ${response?.status ?? 'unknown'}`;
+            try {
+              const rawText = (await response.text()).trim();
+              if (rawText) {
+                try {
+                  const parsed = JSON.parse(rawText);
+                  errorMessage =
+                    parsed?.message || parsed?.msg || parsed?.detail || parsed?.error || rawText;
+                } catch {
+                  errorMessage = rawText;
+                }
+              }
+            } catch {
+              // ignore body read errors
+            }
+            return Promise.reject({
+              msg: errorMessage,
+              message: errorMessage,
+              url: requestUrl,
+              status: response?.status,
+              code: response?.status,
+              statusText: codeMessage[response?.status] || response?.statusText,
+              response
             });
           }
-        };
-        xhr.onreadystatechange = () => {
-          if (xhr.readyState === 3 || xhr.readyState === 4) {
-            pushDelta();
+          return response;
+        }
+
+        // 小程序：uni.request + enableChunked
+        if (typeof (globalThis as any).uni !== 'undefined') {
+          const uniObj = (globalThis as any).uni;
+          const requestTask = uniObj.request({
+            url: requestUrl,
+            method: 'POST',
+            header: sseHeaders,
+            data: newOptions.data,
+            enableChunked: true,
+            responseType: 'arraybuffer',
+            timeout: 0,
+            success: (res: any) => newOptions.sseConfig?.onSuccess?.(res),
+            fail: (error: any) => newOptions.sseConfig?.onError?.(error),
+            complete: (complete: any) => newOptions.sseConfig?.onComplete?.(complete)
+          });
+          if (typeof requestTask?.onChunkReceived === 'function') {
+            requestTask.onChunkReceived((res: any) => {
+              const uint8Array = new Uint8Array(res.data);
+              const text = new TextDecoder('utf-8').decode(uint8Array);
+              newOptions.sseConfig?.onUpdate?.(formatFun(text));
+            });
+            return requestTask;
           }
-          if (xhr.readyState === 4) {
-            const status = Number(xhr.status) || 0;
-            finish(status >= 200 && status < 300, status);
-          }
-        };
-        xhr.onerror = () => finish(false, Number(xhr.status) || 0);
-        const abort = () => {
           try {
-            xhr.abort();
+            requestTask?.abort?.();
           } catch {
             // ignore
           }
-        };
-        try {
-          xhr.open(sseMethod, requestUrl);
-          Object.keys(sseHeaders).forEach(key => {
-            try {
-              xhr.setRequestHeader(key, sseHeaders[key]);
-            } catch {
-              // ignore invalid header
-            }
-          });
-          newOptions.signal?.addEventListener?.('abort', abort, { once: true });
-          xhr.send(sseIsGet ? null : JSON.stringify(newOptions.data ?? {}));
-        } catch (err) {
-          finish(false);
-          newOptions.sseConfig?.onError?.(err);
+          newOptions.sseConfig?.onError?.({ msg: '当前环境不支持流式接收' });
+          return { abort: () => undefined };
         }
-        return { abort };
-      }
 
-      const originalFetch = generateFetchRequest();
-      const isBrowser = typeof window !== 'undefined' && typeof document !== 'undefined';
-      if ((isBrowser || option.reqEnv === 'fetch') && originalFetch) {
-        const useCallbackMode = typeof newOptions.sseConfig?.onUpdate === 'function';
-        if (useCallbackMode) {
-          (async () => {
-            try {
-              const response = await originalFetch(requestUrl, sseFetchInit());
-              if (!response.ok) {
-                newOptions.sseConfig?.onError?.({
-                  status: response.status,
-                  msg: `SSE 请求失败: ${response.status}`
-                });
-                return;
-              }
-              newOptions.sseConfig?.onSuccess?.(response);
-              if (response.status === 204 || !response.body) {
-                newOptions.sseConfig?.onComplete?.(response);
-                return;
-              }
-              const reader = response.body.getReader();
-              const decoder = new TextDecoder('utf-8');
-              while (true) {
-                const { done, value } = await reader.read();
-                if (done) break;
-                const text = decoder.decode(value, { stream: true });
-                if (text) {
-                  newOptions.sseConfig?.onUpdate?.(formatFun(text));
-                }
-              }
-              newOptions.sseConfig?.onComplete?.(response);
-            } catch (e) {
-              newOptions.sseConfig?.onError?.(e);
-            }
-          })();
-          return {
-            abort: () => requestController?.abort()
+        return Promise.reject(new Error('当前环境不支持 SSE'));
+      } catch (e) {
+        clearAbortTimer();
+        console.log('e', e);
+        return Promise.reject(e);
+      }
+    }
+    let requestPromise: Promise<any>;
+    try {
+      requestPromise = requestUtil(newOptions.url!, newOptions as any);
+    } catch (syncErr) {
+      clearAbortTimer();
+      return Promise.reject(syncErr);
+    }
+    return requestPromise
+      // 先对请求状态码进行检查
+      .then(async (res: any) => await checkStatus(res, newOptions))
+      // 检查响应数据
+      .then((resJson: any) => responseErrorIntercept(resJson, newOptions, url, callback))
+      .then((result: any) => {
+        runInvalidate();
+        return result;
+      })
+      .catch((e: any) => {
+        const isCanceled = axios.isCancel(e) || isAbortLikeError(e);
+        if (e?.code === 'ECONNABORTED' || e?.code === 20 || isCanceled) {
+          e = {
+            ...e,
+            code: isCanceled ? 'ERR_CANCELED' : 20,
+            meg: isCanceled ? codeMessage.ERR_CANCELED : codeMessage[20],
+            message: isCanceled ? codeMessage.ERR_CANCELED : codeMessage[20]
           };
         }
-
-        const response = await originalFetch(requestUrl, sseFetchInit());
-        if (!response?.ok) {
-          let errorMessage = `SSE 请求失败: HTTP ${response?.status ?? 'unknown'}`;
-          try {
-            const rawText = (await response.text()).trim();
-            if (rawText) {
-              try {
-                const parsed = JSON.parse(rawText);
-                errorMessage =
-                  parsed?.message || parsed?.msg || parsed?.detail || parsed?.error || rawText;
-              } catch {
-                errorMessage = rawText;
-              }
-            }
-          } catch {
-            // ignore body read errors
+        if (e?.code === 'transitional' || e?.message === 'Failed to fetch') {
+          e = {
+            ...e,
+            code: 'transitional',
+            meg: codeMessage['transitional'],
+            message: codeMessage['transitional']
+          };
+        }
+        if (option.cacheLog) {
+          // 存储下日志
+          ReqQueue.addReqQueue(e, option.reqUuid);
+        }
+        // SWR 后台静默重验失败时不能触发全局错误弹窗
+        if (!isBackground && errorHandler) {
+          errorHandler(e, newOptions);
+          if (!newOptions.errorContinue) {
+            return Promise.reject(e);
           }
-          return Promise.reject({
-            msg: errorMessage,
-            message: errorMessage,
-            url: requestUrl,
-            status: response?.status,
-            code: response?.status,
-            statusText: codeMessage[response?.status] || response?.statusText,
-            response
-          });
+          return { code: 0 };
         }
-        return response;
-      }
+        return Promise.reject(e);
+      })
+      .finally(clearAbortTimer);
+  };
 
-      // 小程序：uni.request + enableChunked
-      if (typeof (globalThis as any).uni !== 'undefined') {
-        const uniObj = (globalThis as any).uni;
-        const requestTask = uniObj.request({
-          url: requestUrl,
-          method: 'POST',
-          header: sseHeaders,
-          data: newOptions.data,
-          enableChunked: true,
-          responseType: 'arraybuffer',
-          timeout: 0,
-          success: (res: any) => newOptions.sseConfig?.onSuccess?.(res),
-          fail: (error: any) => newOptions.sseConfig?.onError?.(error),
-          complete: (complete: any) => newOptions.sseConfig?.onComplete?.(complete)
-        });
-        if (typeof requestTask?.onChunkReceived === 'function') {
-          requestTask.onChunkReceived((res: any) => {
-            const uint8Array = new Uint8Array(res.data);
-            const text = new TextDecoder('utf-8').decode(uint8Array);
-            newOptions.sseConfig?.onUpdate?.(formatFun(text));
-          });
-          return requestTask;
-        }
-        try {
-          requestTask?.abort?.();
-        } catch {
-          // ignore
-        }
-        newOptions.sseConfig?.onError?.({ msg: '当前环境不支持流式接收' });
-        return { abort: () => undefined };
-      }
+  const isCacheable =
+    !option.isFile &&
+    option.manner !== 'file' &&
+    option.reqType !== 'sse' &&
+    option.cacheMode !== 'network-only' &&
+    Boolean(option.cacheData || option.cacheMode);
 
-      return Promise.reject(new Error('当前环境不支持 SSE'));
-    } catch (e) {
-      clearAbortTimer();
-      console.log('e', e);
-      return Promise.reject(e);
-    }
+  if (isCacheable) {
+    const mode = option.cacheMode || 'default';
+    const logicalKey = option.cacheKey || buildRequestCacheKey(url, option);
+    return cachedRequest(logicalKey, ({ background }) => executeNetworkRequest(background), {
+      mode,
+      ttlMs: option.cacheControl,
+      staleTimeMs: option.cacheStaleTime,
+      storage: option.cacheStorage,
+      scope: option.cacheScope,
+      forceRefresh: option.forceRefresh
+    });
   }
-  let requestPromise: Promise<any>;
-  try {
-    requestPromise = requestUtil(newOptions.url!, newOptions as any);
-  } catch (syncErr) {
-    clearAbortTimer();
-    return Promise.reject(syncErr);
-  }
-  return requestPromise
-    // 先对请求状态码进行检查
-    .then(async (res: any) => await checkStatus(res, newOptions))
-    // 检查响应数据
-    .then((resJson: any) => responseErrorIntercept(resJson, newOptions, url, callback))
-    .catch((e: any) => {
-      const isCanceled = axios.isCancel(e) || isAbortLikeError(e);
-      if (e?.code === 'ECONNABORTED' || e?.code === 20 || isCanceled) {
-        e = {
-          ...e,
-          code: isCanceled ? 'ERR_CANCELED' : 20,
-          meg: isCanceled ? codeMessage.ERR_CANCELED : codeMessage[20],
-          message: isCanceled ? codeMessage.ERR_CANCELED : codeMessage[20]
-        };
-      }
-      if (e?.code === 'transitional' || e?.message === 'Failed to fetch') {
-        e = {
-          ...e,
-          code: 'transitional',
-          meg: codeMessage['transitional'],
-          message: codeMessage['transitional']
-        };
-      }
-      if (option.cacheLog) {
-        // 存储下日志
-        ReqQueue.addReqQueue(e, option.reqUuid);
-      }
-      if (errorHandler) {
-        errorHandler(e, newOptions);
-        if (!newOptions.errorContinue) {
-          return Promise.reject(e);
-        }
-        return { code: 0 };
-      }
-      return Promise.reject(e);
-    })
-    .finally(clearAbortTimer);
+
+  return executeNetworkRequest(false);
 };
 
 export default binRequest;

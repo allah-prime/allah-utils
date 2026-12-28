@@ -1,3 +1,5 @@
+import type { IRequestCacheMode, IRequestCacheStorage } from '../requestCache';
+
 /**
  * 接口的配置
  */
@@ -127,9 +129,33 @@ export interface IRequestOption {
   cacheKey?: string;
 
   /**
-   * 缓存多久
+   * 缓存多久（ms）
    */
   cacheControl?: number;
+  /**
+   * 缓存策略：'default' | 'swr' | 'dedup' | 'network-only'
+   */
+  cacheMode?: IRequestCacheMode;
+  /**
+   * 缓存介质：'local' | 'session' | 'memory'
+   */
+  cacheStorage?: IRequestCacheStorage;
+  /**
+   * SWR 模式下的数据新鲜时长（ms），超时后先返回旧缓存并在后台静默重验
+   */
+  cacheStaleTime?: number;
+  /**
+   * 单次请求的缓存隔离作用域（覆盖全局 scope）
+   */
+  cacheScope?: string;
+  /**
+   * 是否跳过缓存读并强制请求最新数据（成功后回写缓存）
+   */
+  forceRefresh?: boolean;
+  /**
+   * 请求成功后自动失效的缓存键或前缀
+   */
+  invalidateCache?: string | string[];
   toHtml?: boolean;
   validateStatus?: (status: number) => void | boolean;
   // 请求超时限制
