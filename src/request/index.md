@@ -54,6 +54,41 @@ await request('/api/data', { reqEnv: 'rn' });
 await request('/api/data', { reqEnv: 'uni' });
 ```
 
+### 跨端多级缓存与 SWR
+
+内置 `requestCache` 模块，兼容 Web PC / 移动端 H5 / UniApp / 微信·抖音·百度·支付宝小程序 / React Native / Node，支持 L1 LRU 内存、L2 持久化、并发去重、SWR 后台静默重验与写后自动失效：
+
+```typescript
+import {
+  request,
+  configureRequestCache,
+  CACHE_TTL_5M,
+  CACHE_TTL_24H
+} from '@allahjs/utils';
+
+// 启动时配置环境隔离（RN 可额外传入 storage: AsyncStorage）
+configureRequestCache({ scope: () => apiBaseUrl });
+
+// 声明式 SWR 缓存
+const users = await request('/api/users', {
+  cacheKey: 'sys:users',
+  cacheMode: 'swr',
+  cacheStorage: 'local',
+  cacheStaleTime: CACHE_TTL_5M,
+  cacheControl: CACHE_TTL_24H
+});
+
+// 写操作成功后自动失效
+await request('/api/users/save', {
+  method: 'post',
+  manner: 'json',
+  params: payload,
+  invalidateCache: 'sys:users'
+});
+```
+
+完整平台兼容性、API 参考与分层策略见 [跨端请求缓存（requestCache）](./requestCache/index.md)。
+
 ### 代码演示
 
 <code src="./index.ts"></code>

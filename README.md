@@ -89,6 +89,42 @@ await request('/api/data', { reqEnv: 'rn' });       // React Native
 await request('/api/data', { reqEnv: 'uni' });      // UniApp
 ```
 
+#### 跨端多级缓存与 SWR（`requestCache`）
+
+内置 L1 LRU 内存 + L2 平台持久化（Web `localStorage`/`sessionStorage`、UniApp `uni`、微信/抖音/百度/支付宝小程序、RN `AsyncStorage`/`MMKV` 适配器）、并发去重、SWR 后台静默重验、单调失效防竞态与 Web 跨标签页同步失效。
+
+```typescript
+import {
+  request,
+  configureRequestCache,
+  clearRequestCache,
+  CACHE_TTL_5M,
+  CACHE_TTL_24H
+} from '@allahjs/utils';
+
+// 启动配置（RN 可传入 storage: AsyncStorage）
+configureRequestCache({ scope: () => apiBaseUrl });
+
+// 声明式 SWR 缓存
+const users = await request('/api/users', {
+  cacheKey: 'sys:users',
+  cacheMode: 'swr',
+  cacheStorage: 'local',
+  cacheStaleTime: CACHE_TTL_5M,
+  cacheControl: CACHE_TTL_24H
+});
+
+// 写后自动失效
+await request('/api/users/save', {
+  method: 'post',
+  manner: 'json',
+  params: payload,
+  invalidateCache: 'sys:users'
+});
+```
+
+详见 [src/request/requestCache/index.md](./src/request/requestCache/index.md)。
+
 ### 字符串工具 (String)
 
 - `capitalize(str)` - 首字母大写
