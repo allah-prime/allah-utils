@@ -10,17 +10,6 @@ import stringUtils from '../../core/stringUtils';
 
 export { colorList, getColorByString, getRandomColor };
 
-/**
- * Promise 延迟器
- */
-export const zlDelay = (time: number): Promise<string> => {
-  return new Promise(resolve => {
-    setTimeout(() => {
-      resolve('');
-    }, time);
-  });
-};
-
 const unwrapStoredString = (raw: string | null): string => {
   if (!raw) {
     return '';
@@ -173,7 +162,7 @@ export const requestErrorIntercept = (url: string, options: IRequestOption) => {
   }
 
   if (typeof sessionStorage !== 'undefined') {
-    // 获取要添加token的url（兼容 ZlStorage 包装后的 JSON 字符串）
+    // 获取要添加token的url（兼容 Storage 包装后的 JSON 字符串）
     const tokenUrl: string = unwrapStoredString(sessionStorage.getItem('tokenUrl'));
     // 请求的地址判断（空字符串不能参与 search，否则会匹配所有请求）
     if (tokenUrl && url && url.search(tokenUrl) !== -1) {

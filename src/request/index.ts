@@ -8,7 +8,7 @@ export { codeMessage, defOption, isAbortLikeError, shouldApplyHttpTimeout, sseDe
 export { default as uniRequest, sanitizeUniHeaders, getUniSseReq } from './uniRequest';
 export { default as ReqQueue } from './ReqQueue';
 export * from './requestCache';
-export { zlDelay, handleReqListParams, requestErrorIntercept, responseErrorIntercept } from './httpUtils';
+export { handleReqListParams, requestErrorIntercept, responseErrorIntercept } from './httpUtils';
 import { generateFetchRequest, getRequestUtils, requestErrorIntercept, responseErrorIntercept } from './httpUtils';
 import { buildRequestCacheKey, cachedRequest, invalidateRequestCache } from './requestCache';
 import ReqQueue from './ReqQueue';

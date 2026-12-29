@@ -722,6 +722,9 @@ export interface IAhFormColumns<Entity = Record<string, any>> {
    * 需要配合 request 使用
    */
   dicGroupMap?: string;
+
+  /** 允许通过字段映射配置读取自定义扩展属性 */
+  [key: string]: any;
 }
 
 /**

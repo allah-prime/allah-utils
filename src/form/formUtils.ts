@@ -167,19 +167,53 @@ function extracted(item: { regexp?: string; value?: string }, value: any) {
   return String(value) === String(item.value);
 }
 
+export type IFormRuleResolveOptions = {
+  /** 联动规则字段名，默认 'ahRules'；业务侧可通过映射指定自定义字段名 */
+  rulesKey?: string;
+  /** 自定义规则提取函数，返回非空数组时优先于 rulesKey 生效 */
+  resolveRules?: (config: IFormColumns<any>) => IJsonRuleListItem[] | undefined;
+};
+
+/**
+ * 解析表单列上的联动规则（支持自定义字段名映射与转换函数）
+ */
+export function resolveFormColumnRules(
+  config: IFormColumns<any> | undefined,
+  options?: IFormRuleResolveOptions
+): IJsonRuleListItem[] {
+  if (!config) return [];
+  if (options?.resolveRules) {
+    const custom = options.resolveRules(config);
+    if (Array.isArray(custom) && custom.length > 0) return custom;
+  }
+  const key = options?.rulesKey || 'ahRules';
+  const mapped = (config as Record<string, any>)[key];
+  if (Array.isArray(mapped) && mapped.length > 0) return mapped;
+  if (key !== 'ahRules' && Array.isArray(config.ahRules) && config.ahRules.length > 0) {
+    return config.ahRules;
+  }
+  return [];
+}
+
 /**
  * 根据用户选择的值，生成新的表单配置（改进版）
  * @param value 当前表单的数据
  * @param config 默认的配置
+ * @param options 规则字段映射或自定义规则提取配置
  * @returns 更新后的表单配置
  */
-export const buildNewFormItemPropsVer = ({ value }: any, config: IFormColumns): IFormColumns => {
+export const buildNewFormItemPropsVer = (
+  { value }: any,
+  config: IFormColumns,
+  options?: IFormRuleResolveOptions
+): IFormColumns => {
   const newConfig: IFormColumns = { ...config };
   newConfig.request = config.request;
 
-  // 优先处理 ahRules（新的规则系统）
-  if (config.ahRules && config.ahRules.length > 0) {
-    const actionResult = validateActions(config.ahRules, value || {});
+  // 优先处理联动规则（支持 ahRules / rulesKey / resolveRules）
+  const rules = resolveFormColumnRules(config, options);
+  if (rules.length > 0) {
+    const actionResult = validateActions(rules, value || {});
 
     // 根据 validateActions 的结果设置表单项属性
     // hide 优先级最高
@@ -264,7 +298,7 @@ export const groupColumnsByTitle = <T extends Record<string, any>>(
     if (column.valueType === 'title') {
       // 如果遇到 title 类型，先保存之前的分组
       if (currentGroup.length > 0) {
-        groups.push({ ...currentTitleConfig, columns: currentGroup });
+        groups.push({ ...(currentTitleConfig ?? ({} as IFormColumns<T>)), columns: currentGroup });
       }
       // 开始新的分组
       currentTitleConfig = column;
@@ -277,7 +311,7 @@ export const groupColumnsByTitle = <T extends Record<string, any>>(
 
   // 处理最后一个分组
   if (currentGroup.length > 0) {
-    groups.push({ ...currentTitleConfig, columns: currentGroup });
+    groups.push({ ...(currentTitleConfig ?? ({} as IFormColumns<T>)), columns: currentGroup });
   }
   return groups;
 };

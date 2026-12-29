@@ -3,6 +3,7 @@ jest.mock('uuid', () => ({ v4: () => '00000000-0000-4000-8000-000000000000' }));
 import dayjs from 'dayjs';
 import {
   AhPermissionEnumOpts,
+  asyncUtils,
   bdDecrypt,
   bdEncrypt,
   buildNullStr,
@@ -24,8 +25,7 @@ import {
   sseDefaultFormat,
   stringUtils,
   updateJsonImgUrl,
-  webCrypto,
-  zlDelay
+  webCrypto
 } from '../index';
 
 describe('migration additions in @allahjs/utils', () => {
@@ -48,10 +48,10 @@ describe('migration additions in @allahjs/utils', () => {
     requestErrorIntercept('https://api.example.com/upload', {
       method: 'post',
       manner: 'file',
-      fileIdKey: 'zlFileId',
-      params: { zlFileId: 'id-123' }
+      fileIdKey: 'customFileId',
+      params: { customFileId: 'id-123' }
     });
-    expect(appended.some(([k, v]) => k === 'zlFileId' && v === 'id-123')).toBe(true);
+    expect(appended.some(([k, v]) => k === 'customFileId' && v === 'id-123')).toBe(true);
     (globalThis as any).FormData = origFormData;
   });
 
@@ -84,7 +84,7 @@ describe('migration additions in @allahjs/utils', () => {
     expect(back.lat).toBeCloseTo(gcj.lat, 5);
   });
 
-  it('supports extended dateUtils, stringUtils, objectUtils, and zlDelay', async () => {
+  it('supports extended dateUtils, stringUtils, objectUtils, and asyncUtils.delay', async () => {
     expect(dateUtils.parseChineseDate('2025年9月20日')?.format('YYYY-MM-DD')).toBe('2025-09-20');
     const obj = dateUtils.parseDateToTimeObj('2025-09-20 08:05');
     expect(obj.dateStr).toBe('2025年9月20日');
@@ -103,7 +103,7 @@ describe('migration additions in @allahjs/utils', () => {
     expect(buildNullStr({ a: '', b: 'x' }, '-')).toEqual({ a: '-', b: 'x' });
     expect(getYearOpt(2)).toHaveLength(2);
     expect(getYearOpts(2)).toHaveLength(2);
-    await expect(zlDelay(1)).resolves.toBe('');
+    await expect(asyncUtils.delay(1)).resolves.toBeUndefined();
   });
 
   it('supports webCrypto sha256Hex and file/html media helpers', async () => {
