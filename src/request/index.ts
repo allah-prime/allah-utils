@@ -14,6 +14,9 @@ import { buildRequestCacheKey, cachedRequest, invalidateRequestCache } from './r
 import ReqQueue from './ReqQueue';
 import cryptoUtils from '../core/cryptoUtils';
 
+declare const uni: any;
+declare const wx: any;
+
 /**
  * 解析 fetch 响应 JSON，识别 HTML 回退页或非法 JSON 并给出友好错误。
  */
@@ -333,26 +336,103 @@ const binRequest = async (
           return response;
         }
 
-        // 小程序：uni.request + enableChunked
-        if (typeof (globalThis as any).uni !== 'undefined') {
-          const uniObj = (globalThis as any).uni;
+        // 小程序：优先读取裸 uni/wx 标识符（uni-app 编译时会替换裸 uni，不会替换 globalThis.uni）
+        const uniObj =
+          typeof uni !== 'undefined' && typeof uni?.request === 'function'
+            ? uni
+            : typeof (globalThis as any).uni !== 'undefined' && typeof (globalThis as any).uni?.request === 'function'
+              ? (globalThis as any).uni
+              : typeof wx !== 'undefined' && typeof wx?.request === 'function'
+                ? wx
+                : typeof (globalThis as any).wx !== 'undefined' && typeof (globalThis as any).wx?.request === 'function'
+                  ? (globalThis as any).wx
+                  : undefined;
+        if (uniObj) {
+          const mpHeaders = { ...sseHeaders };
+          if (sseIsGet) {
+            const contentTypeKey = Object.keys(mpHeaders).find(key => key.toLowerCase() === 'content-type');
+            if (contentTypeKey) delete mpHeaders[contentTypeKey];
+          }
+          // 不能读取 newOptions.timeout（requestErrorIntercept 已混入普通请求默认的 6500ms）
+          const mpTimeout =
+            typeof option.timeout === 'number' && option.timeout > 0 ? option.timeout : 600000;
+          const decoder = new TextDecoder('utf-8');
+          let sseBuffer = '';
+          let flushed = false;
+          let hadError = false;
+          const emitChunk = (chunkText: string) => {
+            if (!chunkText.trim()) return;
+            try {
+              const formatted = formatFun(chunkText);
+              newOptions.sseConfig?.onUpdate?.(formatted);
+            } catch (parseErr) {
+              console.warn('[SSE] 解析分片失败', parseErr);
+            }
+          };
+          const flushBuffer = () => {
+            if (flushed) return;
+            flushed = true;
+            const tail = decoder.decode();
+            if (tail) sseBuffer += tail;
+            const remaining = sseBuffer;
+            sseBuffer = '';
+            if (remaining) {
+              emitChunk(remaining);
+            }
+          };
           const requestTask = uniObj.request({
             url: requestUrl,
-            method: 'POST',
-            header: sseHeaders,
-            data: newOptions.data,
+            method: sseMethod,
+            header: mpHeaders,
+            ...(sseIsGet ? {} : { data: newOptions.data }),
             enableChunked: true,
             responseType: 'arraybuffer',
-            timeout: 0,
-            success: (res: any) => newOptions.sseConfig?.onSuccess?.(res),
-            fail: (error: any) => newOptions.sseConfig?.onError?.(error),
-            complete: (complete: any) => newOptions.sseConfig?.onComplete?.(complete)
+            timeout: mpTimeout,
+            success: (res: any) => {
+              if (typeof res?.statusCode === 'number' && res.statusCode >= 400) {
+                hadError = true;
+                newOptions.sseConfig?.onError?.({
+                  status: res.statusCode,
+                  msg: `SSE 请求失败: ${res.statusCode}`,
+                  res
+                });
+                return;
+              }
+              flushBuffer();
+              newOptions.sseConfig?.onSuccess?.(res);
+            },
+            fail: (error: any) => {
+              hadError = true;
+              newOptions.sseConfig?.onError?.(error);
+            },
+            complete: (complete: any) => {
+              if (!hadError) {
+                flushBuffer();
+                newOptions.sseConfig?.onComplete?.(complete);
+              }
+            }
           });
           if (typeof requestTask?.onChunkReceived === 'function') {
             requestTask.onChunkReceived((res: any) => {
-              const uint8Array = new Uint8Array(res.data);
-              const text = new TextDecoder('utf-8').decode(uint8Array);
-              newOptions.sseConfig?.onUpdate?.(formatFun(text));
+              const rawData = res?.data;
+              const uint8Array =
+                rawData instanceof Uint8Array
+                  ? rawData
+                  : rawData instanceof ArrayBuffer
+                    ? new Uint8Array(rawData)
+                    : ArrayBuffer.isView(rawData)
+                      ? new Uint8Array(rawData.buffer, rawData.byteOffset, rawData.byteLength)
+                      : undefined;
+              if (!uint8Array || uint8Array.byteLength === 0) return;
+              const decoded = decoder.decode(uint8Array, { stream: true });
+              if (!decoded) return;
+              sseBuffer += decoded;
+              const lines = sseBuffer.split(/\r?\n/);
+              sseBuffer = lines.pop() ?? '';
+              const completeText = lines.join('\n');
+              if (completeText) {
+                emitChunk(completeText);
+              }
             });
             return requestTask;
           }
@@ -361,6 +441,7 @@ const binRequest = async (
           } catch {
             // ignore
           }
+          hadError = true;
           newOptions.sseConfig?.onError?.({ msg: '当前环境不支持流式接收' });
           return { abort: () => undefined };
         }
