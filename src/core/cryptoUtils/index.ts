@@ -533,7 +533,14 @@ const cryptoUtils = {
   
    */
   getUuid(): string {
-    return uuidv4();
+    if (supportsCryptoGetRandomValues()) {
+      try {
+        return uuidv4();
+      } catch {
+        return generateCompatibleUUID();
+      }
+    }
+    return generateCompatibleUUID();
   },
 
   /**

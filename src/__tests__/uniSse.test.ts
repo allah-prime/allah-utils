@@ -1,6 +1,6 @@
 jest.mock('uuid', () => ({ v4: () => '00000000-0000-4000-8000-000000000000' }));
 
-import { imageUtils, request } from '../index';
+import { cryptoUtils, imageUtils, request } from '../index';
 
 describe('mini program SSE request', () => {
   const originalUni = (globalThis as any).uni;
@@ -215,6 +215,25 @@ describe('mini program SSE request', () => {
       else (globalThis as any).self = originalSelf;
       if (originalDocument === undefined) delete (globalThis as any).document;
       else (globalThis as any).document = originalDocument;
+    }
+  });
+
+  it('generates valid UUID v4 via cryptoUtils.getUuid when crypto is unavailable', () => {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
+    try {
+      Object.defineProperty(globalThis, 'crypto', {
+        value: undefined,
+        configurable: true,
+        writable: true
+      });
+      const id = cryptoUtils.getUuid();
+      expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+    } finally {
+      if (descriptor) {
+        Object.defineProperty(globalThis, 'crypto', descriptor);
+      } else {
+        delete (globalThis as any).crypto;
+      }
     }
   });
 });
