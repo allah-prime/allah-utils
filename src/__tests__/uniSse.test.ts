@@ -1,6 +1,6 @@
 jest.mock('uuid', () => ({ v4: () => '00000000-0000-4000-8000-000000000000' }));
 
-import { request } from '../index';
+import { imageUtils, request } from '../index';
 
 describe('mini program SSE request', () => {
   const originalUni = (globalThis as any).uni;
@@ -193,5 +193,28 @@ describe('mini program SSE request', () => {
 
     expect(onError).toHaveBeenCalledWith(netErr);
     expect(onComplete).not.toHaveBeenCalled();
+  });
+
+  it('loads imageUtils safely in non-browser environment without throwing', () => {
+    const originalWindow = (globalThis as any).window;
+    const originalSelf = (globalThis as any).self;
+    const originalDocument = (globalThis as any).document;
+    try {
+      delete (globalThis as any).window;
+      delete (globalThis as any).self;
+      delete (globalThis as any).document;
+      jest.resetModules();
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const isolated = require('../browser/imageUtils').default;
+      expect(() => isolated.downloadImage('https://example.com/a.png', 'a.png')).not.toThrow();
+      expect(() => imageUtils.downloadImage('https://example.com/a.png', 'a.png')).not.toThrow();
+    } finally {
+      if (originalWindow === undefined) delete (globalThis as any).window;
+      else (globalThis as any).window = originalWindow;
+      if (originalSelf === undefined) delete (globalThis as any).self;
+      else (globalThis as any).self = originalSelf;
+      if (originalDocument === undefined) delete (globalThis as any).document;
+      else (globalThis as any).document = originalDocument;
+    }
   });
 });

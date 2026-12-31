@@ -1,6 +1,27 @@
-import { saveAs } from 'file-saver';
 import JSZip from 'jszip';
 import { domToPng } from 'modern-screenshot';
+
+/**
+ * 浏览器端触发文件下载（替代 file-saver 顶层 UMD 副作用，避免小程序等非浏览器环境加载即报错）
+ */
+const triggerBrowserDownload = (target: Blob | string, filename?: string): void => {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  const isBlob = typeof Blob !== 'undefined' && target instanceof Blob;
+  const href = isBlob ? URL.createObjectURL(target) : String(target);
+  const link = document.createElement('a');
+  link.href = href;
+  if (filename) {
+    link.download = filename;
+  }
+  link.rel = 'noopener';
+  link.style.display = 'none';
+  document.body?.appendChild(link);
+  link.click();
+  document.body?.removeChild(link);
+  if (isBlob) {
+    setTimeout(() => URL.revokeObjectURL(href), 40000);
+  }
+};
 
 // 高清截图放大比例
 const SCREENSHOT_SCALE = 3;
@@ -73,7 +94,7 @@ const imageUtils = {
     const dataUrl = await this.domToDataUrl(element, scale);
     const response = await globalThis.fetch(dataUrl);
     const blob = await response.blob();
-    saveAs(blob, filename);
+    triggerBrowserDownload(blob, filename);
   },
 
   /**
@@ -83,7 +104,7 @@ const imageUtils = {
    */
   downloadImage(url: string, filename?: string): void {
     if (!this.isBrowser()) return;
-    saveAs(url, filename);
+    triggerBrowserDownload(url, filename);
   },
 
   /**
@@ -105,7 +126,7 @@ const imageUtils = {
       })
     );
     const zipBlob = await zip.generateAsync({ type: 'blob' });
-    saveAs(zipBlob, zipName);
+    triggerBrowserDownload(zipBlob, zipName);
   },
 
   /**
@@ -131,7 +152,7 @@ const imageUtils = {
       })
     );
     const zipBlob = await zip.generateAsync({ type: 'blob' });
-    saveAs(zipBlob, zipName);
+    triggerBrowserDownload(zipBlob, zipName);
   },
 
   /**
